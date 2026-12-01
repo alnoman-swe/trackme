@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { prisma, toDate, toDay } from '../lib/db.js'
 import { getMe } from '../lib/me.js'
 import { ROLES, addDays, config, fmtDay, isWorkDay, nowParts } from '../lib/logic.js'
-import { addComment, deleteComment, editComment, signOut, toggleEntryReaction, toggleReaction } from './actions.js'
+import { addComment, deleteComment, devSignIn, editComment, signOut, toggleEntryReaction, toggleReaction } from './actions.js'
 import { Refresher, Unread } from './ui.js'
 import { Md } from './md.js'
 import { Reactions } from './reactions.js'
@@ -20,6 +20,10 @@ const ICONS = {
   right: 'M9 18l6-6-6-6',
   swap: 'M16 3l4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16',
   plus: 'M12 5v14M5 12h14',
+  rocket: 'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09zM12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2zM9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  pencil: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
   Dev: 'M16 18l6-6-6-6M8 6l-6 6 6 6',
   QA: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4',
   Manager: 'M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16M4 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z',
@@ -60,13 +64,27 @@ export function PersonFields({ person }) {
   )
 }
 
-function SignIn({ error }) {
+async function SignIn({ error }) {
+  const dev = process.env.NODE_ENV === 'development'
+  const people = dev ? await prisma.person.findMany({ where: { active: true }, orderBy: [{ role: 'asc' }, { name: 'asc' }] }) : []
   return (
     <main className="join">
       <h1 className="brand"><Tile icon="check" />TrackMe</h1>
       <p>Sign in to write what you got done.</p>
       {error && <p className="missing" role="alert">{error}</p>}
       <a className="primary" href="/auth/google">Sign in with Google</a>
+      {dev && (
+        <>
+          <h2>Dev mode: sign in as</h2>
+          <div className="pick">
+            {people.map((p) => (
+              <form key={p.id} action={devSignIn.bind(null, p.id)}>
+                <button data-role={p.role}><Avatar person={p} />{p.name} <small>{p.role}</small></button>
+              </form>
+            ))}
+          </div>
+        </>
+      )}
     </main>
   )
 }
@@ -89,6 +107,7 @@ export default async function Shell({ active, day, error, children }) {
         <Link href="/doc" aria-current={active === 'doc' ? 'page' : undefined}><Tile icon="columns" tint="#7fd1ff" />Doc view</Link>
         <Link href="/grid" aria-current={active === 'grid' ? 'page' : undefined}><Tile icon="grid" tint="#b9a8ff" />Who wrote</Link>
         <Link href="/people" aria-current={active === 'people' ? 'page' : undefined}><Tile icon="people" tint="#ff9fcb" />People</Link>
+        <Link href="/releases" aria-current={active === 'releases' ? 'page' : undefined}><Tile icon="rocket" tint="#ffb86b" />Releases</Link>
         <div className="days">
           <h2><Icon name="calendar" />Days</h2>
           {days.map((d) => (

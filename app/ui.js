@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { emailEveryone, saveEntry } from './actions.js'
 import { continueList } from '../lib/logic.js'
@@ -263,3 +263,45 @@ export function Unread({ thread, ids, total }) {
 export function ConfirmButton({ message, ...props }) {
   return <button {...props} onClick={(e) => { if (!confirm(message)) e.preventDefault() }} />
 }
+
+// A form that saves itself whenever a field changes (selects and dates at once, text on blur or Enter).
+// Calls the action directly instead of <form action>, so React doesn't reset the other fields mid-edit.
+export function AutoSave({ action, children, ...props }) {
+  const [pending, start] = useTransition()
+  const [failed, setFailed] = useState(false)
+  const ref = useRef()
+  const save = () => start(async () => {
+    try { await action(new FormData(ref.current)); setFailed(false) } catch { setFailed(true) }
+  })
+  // The native change event, not React's onChange: React's fires on every keystroke in text fields.
+  const saveRef = useRef(save)
+  saveRef.current = save
+  useEffect(() => {
+    const onChange = () => saveRef.current()
+    const form = ref.current
+    form.addEventListener('change', onChange)
+    return () => form.removeEventListener('change', onChange)
+  }, [])
+  return (
+    <form {...props} ref={ref} data-saving={pending || undefined} data-failed={failed || undefined}
+      onSubmit={(e) => { e.preventDefault(); save() }}>
+      {children}
+    </form>
+  )
+}
+
+export function CopyButton({ text, children }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button type="button" onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500) })}>
+      {done ? 'Copied ✓' : children}
+    </button>
+  )
+}
+
+// Enter submits the form, Shift+Enter adds a line. Pasting a multi-line list still works.
+export const EnterTextarea = (props) => (
+  <textarea {...props} onKeyDown={(e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form.requestSubmit() }
+  }} />
+)

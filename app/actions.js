@@ -1,15 +1,25 @@
 'use server'
 import { cookies } from 'next/headers'
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { prisma, toDate } from '../lib/db.js'
-import { canEditPeople, getMe } from '../lib/me.js'
-import { REACTIONS, ROLES, fmtDay, isAdmin, isDay } from '../lib/logic.js'
+import { canEditPeople, getMe, signId } from '../lib/me.js'
+import { ITEM_STATUS, REACTIONS, RELEASE_STATUS, ROLES, canPlan, fmtDay, isAdmin, isDay } from '../lib/logic.js'
 import { send } from '../lib/cron.js'
 
 const done = () => revalidatePath('/', 'layout')
 
 export async function signOut() {
   ;(await cookies()).delete('me')
+  done()
+}
+
+// Local development only: sign in as anyone without Google. `next start` (production) refuses it.
+export async function devSignIn(id) {
+  if (process.env.NODE_ENV !== 'development') throw new Error('Dev sign-in is off in production')
+  const p = await prisma.person.findFirst({ where: { id: Number(id), active: true } })
+  if (!p) throw new Error('No such person')
+  ;(await cookies()).set('me', signId(p.id), { httpOnly: true, sameSite: 'lax' })
   done()
 }
 
@@ -135,4 +145,97 @@ export async function deletePerson(formData) {
     prisma.person.delete({ where: { id } }),
   ])
   done()
+}
+
+// ---- Release plans ----
+// Planners (Manager, Leader, admin) change anything. An assignee can only move their own item's status.
+async function planner() {
+  const me = await getMe()
+  if (!canPlan(me)) throw new Error('Only managers, leaders and admins can plan releases')
+  return me
+}
+
+const text = (f, k, max) => String(f.get(k) ?? '').trim().slice(0, max)
+const day = (f, k) => (isDay(f.get(k)) ? toDate(f.get(k)) : null)
+const pick = (f, k, allowed) => (Object.hasOwn(allowed, f.get(k)) ? f.get(k) : undefined)
+const personId = (f, k) => Number(f.get(k)) || null
+
+function releaseData(f) {
+  const name = text(f, 'name', 120)
+  if (!name) throw new Error('A release needs a name')
+  return {
+    name, version: text(f, 'version', 40), goal: text(f, 'goal', 5000),
+    status: pick(f, 'status', RELEASE_STATUS), owner_id: personId(f, 'owner_id'),
+    start_day: day(f, 'start_day'), target_day: day(f, 'target_day'),
+  }
+}
+
+export async function createRelease(formData) {
+  const me = await planner()
+  const data = releaseData(formData)
+  const r = await prisma.release.create({ data: { ...data, owner_id: data.owner_id ?? me.id } }) // creator owns it unless someone is picked
+  done()
+  redirect(`/releases/${r.id}`)
+}
+
+export async function updateRelease(id, formData) {
+  await planner()
+  await prisma.release.update({ where: { id: Number(id) }, data: releaseData(formData) })
+  done()
+}
+
+export async function deleteRelease(id) {
+  await planner()
+  await prisma.release.delete({ where: { id: Number(id) } }) // items cascade
+  done()
+  redirect('/releases')
+}
+
+// One item per non-empty line, so a whole feature list can be pasted in at once.
+export async function addItems(releaseId, formData) {
+  const me = await planner()
+  const titles = String(formData.get('titles') ?? '').split('\n').map((t) => t.replace(/^\s*([-*•]|\d+\.)\s*/, '').trim().slice(0, 200)).filter(Boolean).slice(0, 100)
+  if (!titles.length) return
+  const shared = { release_id: Number(releaseId), assignee_id: personId(formData, 'assignee_id'), due_day: day(formData, 'due_day') }
+  await prisma.releaseItem.createMany({ data: titles.map((title) => ({ ...shared, title })) })
+  notifyAssignee(me, shared.assignee_id, titles, Number(releaseId))
+  done()
+}
+
+export async function updateItem(id, formData) {
+  const me = await getMe()
+  if (!me) throw new Error('Sign in first')
+  const item = await prisma.releaseItem.findUniqueOrThrow({ where: { id: Number(id) } })
+  const status = pick(formData, 'status', ITEM_STATUS)
+  if (!canPlan(me)) {
+    if (item.assignee_id !== me.id) throw new Error('You can only update items assigned to you')
+    if (status) await prisma.releaseItem.update({ where: { id: item.id }, data: { status } })
+    return done()
+  }
+  const title = text(formData, 'title', 200)
+  const data = {
+    status, title: title || undefined,
+    assignee_id: personId(formData, 'assignee_id'), due_day: day(formData, 'due_day'),
+  }
+  await prisma.releaseItem.update({ where: { id: item.id }, data })
+  if (data.assignee_id !== item.assignee_id) notifyAssignee(me, data.assignee_id, [title || item.title], item.release_id)
+  done()
+}
+
+export async function deleteItem(id) {
+  await planner()
+  await prisma.releaseItem.deleteMany({ where: { id: Number(id) } })
+  done()
+}
+
+// Tell someone they were given work. Not awaited: saving shouldn't wait on mail. Skipped for self-assignment.
+function notifyAssignee(me, assigneeId, titles, releaseId) {
+  if (!assigneeId || assigneeId === me.id || !process.env.RESEND_API_KEY) return
+  ;(async () => {
+    const [p, r] = await Promise.all([prisma.person.findUnique({ where: { id: assigneeId } }), prisma.release.findUnique({ where: { id: releaseId } })])
+    if (!p?.email || !r) return
+    const list = titles.map((t) => `  - ${t}`).join('\n')
+    await send({ to: p.email, subject: `${me.name} assigned you ${titles.length === 1 ? `"${titles[0]}"` : `${titles.length} items`} in ${r.name}`,
+      text: `Hi ${p.name},\n\n${me.name} assigned you in the release ${r.name}${r.version ? ` ${r.version}` : ''}:\n\n${list}\n\nOpen it: ${APP_URL()}/releases/${r.id}\n` })
+  })().catch((err) => console.error('[trackme] assignment email failed:', err.message))
 }

@@ -28,6 +28,8 @@ model Person {
   authored  Comment[]  @relation("author")
   reactions Reaction[]
   entry_reactions EntryReaction[]
+  releases        Release[]     @relation("owns")
+  release_items   ReleaseItem[] @relation("assigned")
 
   @@map("people")
 }
@@ -90,6 +92,60 @@ model EntryReaction {
 
   @@id([owner_id, day, person_id, emoji])
   @@map("entry_reactions")
+}
+
+enum ReleaseStatus {
+  Planned
+  InProgress
+  AtRisk
+  Released
+  Cancelled
+}
+
+enum ItemStatus {
+  Todo
+  InProgress
+  Review
+  Blocked
+  Done
+}
+
+// A planned release: what ships, by when, who owns it
+model Release {
+  id         Int           @id @default(autoincrement())
+  name       String
+  version    String        @default("")
+  goal       String        @default("")
+  status     ReleaseStatus @default(Planned)
+  owner_id   Int?
+  start_day  DateTime?     @db.Date
+  target_day DateTime?     @db.Date
+  created_at DateTime      @default(now()) @db.Timestamptz
+  updated_at DateTime      @default(now()) @updatedAt @db.Timestamptz
+
+  owner Person?       @relation("owns", fields: [owner_id], references: [id], onDelete: SetNull)
+  items ReleaseItem[]
+
+  @@map("releases")
+}
+
+// One feature/task in a release
+model ReleaseItem {
+  id          Int        @id @default(autoincrement())
+  release_id  Int
+  title       String
+  status      ItemStatus @default(Todo)
+  assignee_id Int?
+  due_day     DateTime?  @db.Date
+  created_at  DateTime   @default(now()) @db.Timestamptz
+  updated_at  DateTime   @default(now()) @updatedAt @db.Timestamptz
+
+  release  Release @relation(fields: [release_id], references: [id], onDelete: Cascade)
+  assignee Person? @relation("assigned", fields: [assignee_id], references: [id], onDelete: SetNull)
+
+  @@index([release_id])
+  @@index([assignee_id])
+  @@map("release_items")
 }
 
 // One row per email batch per day, so nothing is sent twice
