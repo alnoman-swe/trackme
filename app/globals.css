@@ -494,10 +494,16 @@ select.pill:hover:not(:disabled) { filter: brightness(.96); }
 .rel-title input[name='name'] { flex: 1; min-width: 0; margin-left: -12px; font-family: var(--display), sans-serif; font-size: 30px; font-weight: 800; letter-spacing: -0.01em; padding: 2px 10px; text-overflow: ellipsis; }
 .rel-title input[name='version'] { width: 110px; flex: none; font-weight: 700; color: var(--muted); }
 .rel-title .pill { flex: none; }
-.props { display: flex; align-items: center; gap: 4px 18px; flex-wrap: wrap; margin-left: -10px; }
-.props label { display: inline-flex; align-items: center; gap: 2px; }
-.props label span { font-size: 13px; font-weight: 700; color: var(--muted); padding-left: 10px; }
-.props :is(select, input) { font-weight: 600; }
+/* Owner · Start · Target as tinted chips, one colour each (order matches the JSX) */
+.props { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.props label { --c: #611f69; --c-bg: #f3e8f5; display: inline-flex; align-items: center; gap: 2px; background: var(--c-bg); border: 1px solid color-mix(in srgb, var(--c) 25%, transparent); border-radius: 10px; padding: 2px 4px 2px 0; }
+.props label:nth-of-type(2) { --c: var(--go); --c-bg: #e3f4ec; }
+.props label:nth-of-type(3) { --c: #a86b00; --c-bg: var(--sun-bg); }
+.props label span { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--c); padding-left: 10px; }
+.props :is(select, input) { font-weight: 600; background: transparent !important; color: var(--ink); }
+.props .due { background: var(--canvas); border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; }
+.props .due[data-tone='soon'] { background: var(--sun-bg); border-color: #f0d48a; }
+.props .due[data-tone='late'] { border-color: color-mix(in srgb, var(--coral) 30%, transparent); }
 .rel-form textarea { width: calc(100% + 12px); margin-left: -12px; resize: none; field-sizing: content; min-height: 2.4em; color: var(--muted); }
 .hint { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 .saving:empty { display: none; }
