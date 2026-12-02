@@ -1,4 +1,5 @@
 import { ITEM_STATUS, RELEASE_STATUS, dueIn, fmtDay } from '../../lib/logic.js'
+import { Avatar } from '../shell.js'
 
 // Small pieces shared by the release list and a release's page.
 const short = (d) => fmtDay(d, { day: 'numeric', month: 'short' })
@@ -29,6 +30,24 @@ export function PersonSelect({ people, value, none = 'Unassigned', ...props }) {
       <option value="">{none}</option>
       {people.filter((p) => p.active || p.id === value).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
+  )
+}
+
+// Pick any number of people: a native <details> dropdown of checkboxes, no JS.
+export function PeoplePicker({ people, value = [], name = 'assignee_ids', disabled }) {
+  const picked = people.filter((p) => value.includes(p.id))
+  return (
+    <details className="who-pick">
+      <summary title="Assignees">
+        {picked.length ? picked.slice(0, 3).map((p) => <Avatar key={p.id} person={p} />) : <span className="nobody" />}
+        <span>{picked.length ? picked.map((p) => p.name).join(', ') : 'Unassigned'}</span>
+      </summary>
+      <div className="who-menu">
+        {people.filter((p) => p.active || value.includes(p.id)).map((p) => (
+          <label key={p.id}><input type="checkbox" name={name} value={p.id} defaultChecked={value.includes(p.id)} disabled={disabled} />{p.name}</label>
+        ))}
+      </div>
+    </details>
   )
 }
 

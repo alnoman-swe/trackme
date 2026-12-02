@@ -5,8 +5,8 @@ import { getMe } from '../../../lib/me.js'
 import { ITEM_STATUS, RELEASE_STATUS, canPlan, config, dueIn, nowParts, progress, releaseNotes, sortItems } from '../../../lib/logic.js'
 import { addItems, deleteItem, deleteRelease, updateItem, updateRelease } from '../../actions.js'
 import { AutoSave, ConfirmButton, CopyButton, EnterTextarea } from '../../ui.js'
-import Shell, { Avatar, Icon } from '../../shell.js'
-import { Bar, Due, Options, PersonSelect } from '../parts.js'
+import Shell, { Icon } from '../../shell.js'
+import { Bar, Due, Options, PeoplePicker, PersonSelect } from '../parts.js'
 
 const SHOW = { all: 'All', open: 'Open', mine: 'Mine' }
 
@@ -15,14 +15,14 @@ export default async function ReleasePage({ params, searchParams }) {
   if (!me) return <Shell />
   const { id } = await params
   const q = await searchParams
-  const r = /^\d+$/.test(id) && await prisma.release.findUnique({ where: { id: Number(id) }, include: { items: { include: { assignee: true } } } })
+  const r = /^\d+$/.test(id) && await prisma.release.findUnique({ where: { id: Number(id) }, include: { items: { include: { assignees: { orderBy: { name: 'asc' } } } } } })
   if (!r) notFound()
   const people = await prisma.person.findMany({ orderBy: { name: 'asc' } })
 
   const today = nowParts(config().tz).day
   const planner = canPlan(me)
   const day = (d) => d && toDay(d)
-  const items = sortItems(r.items.map((i) => ({ ...i, due: day(i.due_day) })))
+  const items = sortItems(r.items.map((i) => ({ ...i, due: day(i.due_day), ids: i.assignees.map((a) => a.id) })))
   const p = progress(items)
   const finished = r.status === 'Released' || r.status === 'Cancelled'
   const open = items.filter((i) => i.status !== 'Done')
@@ -30,9 +30,10 @@ export default async function ReleasePage({ params, searchParams }) {
   const late = open.filter((i) => i.due && i.due < today).length
 
   const show = SHOW[q.show] ? q.show : 'all'
-  const shown = show === 'open' ? open : show === 'mine' ? items.filter((i) => i.assignee_id === me.id) : items
-  const counts = { all: items.length, open: open.length, mine: items.filter((i) => i.assignee_id === me.id).length }
-  const notes = releaseNotes({ ...r, target: day(r.target_day) }, items.map((i) => ({ ...i, assignee: i.assignee?.name })))
+  const mine = items.filter((i) => i.ids.includes(me.id))
+  const shown = show === 'open' ? open : show === 'mine' ? mine : items
+  const counts = { all: items.length, open: open.length, mine: mine.length }
+  const notes = releaseNotes({ ...r, target: day(r.target_day) }, items.map((i) => ({ ...i, assignee: i.assignees.map((a) => a.name).join(', ') })))
 
   return (
     <Shell active="releases">
@@ -87,7 +88,7 @@ export default async function ReleasePage({ params, searchParams }) {
           <Icon name="plus" />
           <EnterTextarea name="titles" rows={1} required maxLength={20000} aria-label="New items"
             placeholder="Add an item and press Enter. Paste a list to add many." />
-          <PersonSelect name="assignee_id" people={people} value={null} aria-label="Assignee" />
+          <PeoplePicker people={people} />
           <input type="date" name="due_day" aria-label="Due date" />
           <button className="primary">Add</button>
         </form>
@@ -97,7 +98,7 @@ export default async function ReleasePage({ params, searchParams }) {
         <p className="empty">{planner ? 'No items yet. Add what this release will ship above.' : 'No items planned yet.'}</p>
       ) : (
         <div className="items">
-          <div className="items-head" aria-hidden="true"><span>Status</span><span>Item</span><span>Assignee</span><span>Due</span><span /></div>
+          <div className="items-head" aria-hidden="true"><span>Status</span><span>Item</span><span>Assignees</span><span>Due</span><span /></div>
           {shown.map((i) => <Item key={i.id} i={i} me={me} planner={planner} people={people} today={today} />)}
           {!shown.length && <p className="empty">Nothing here. <Link href={`/releases/${r.id}`}>Show all items</Link></p>}
         </div>
@@ -106,10 +107,10 @@ export default async function ReleasePage({ params, searchParams }) {
   )
 }
 
-// One item. Planners edit every field; the assignee can move the status; everyone else reads.
+// One item. Planners edit every field; assignees can move the status; everyone else reads.
 // Fields look like plain text and become inputs on hover/focus, so the list stays calm.
 function Item({ i, me, planner, people, today }) {
-  const canMove = planner || i.assignee_id === me.id
+  const canMove = planner || i.ids.includes(me.id)
   const due = dueIn(i.due, today, i.status === 'Done')
   return (
     <div className="item" data-s={i.status}>
@@ -117,8 +118,7 @@ function Item({ i, me, planner, people, today }) {
         <select key={i.status} name="status" defaultValue={i.status} data-s={i.status} className="pill c-status" disabled={!canMove} aria-label="Status"><Options labels={ITEM_STATUS} /></select>
         <input name="title" defaultValue={i.title} title={i.title} className="c-title" disabled={!planner} required maxLength={200} aria-label="Title" />
         <span className="c-who">
-          {i.assignee ? <Avatar person={i.assignee} /> : <span className="nobody" />}
-          <PersonSelect name="assignee_id" people={people} value={i.assignee_id} disabled={!planner} aria-label="Assignee" />
+          <PeoplePicker people={people} value={i.ids} disabled={!planner} />
         </span>
         <span className="c-due" data-tone={due?.tone || undefined}>
           <input type="date" name="due_day" defaultValue={i.due ?? ''} disabled={!planner} aria-label="Due date" />
