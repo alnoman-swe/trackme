@@ -21,7 +21,7 @@ export default async function Releases({ searchParams }) {
   const day = (d) => d && toDay(d)
 
   const all = (await prisma.release.findMany({
-    include: { owner: true, items: true },
+    include: { owner: true, items: { include: { assignees: { select: { id: true } } } } },
     orderBy: [{ target_day: { sort: 'asc', nulls: 'last' } }, { id: 'desc' }],
   })).map((r) => {
     const finished = SHIPPED.includes(r.status)
@@ -35,7 +35,7 @@ export default async function Releases({ searchParams }) {
   const active = all.filter((r) => !r.finished)
   const shipped = all.filter((r) => r.finished).reverse()
   const mine = active
-    .flatMap((r) => r.items.filter((i) => i.assignee_id === me.id && i.status !== 'Done').map((i) => ({ ...i, release: r, due: day(i.due_day) })))
+    .flatMap((r) => r.items.filter((i) => i.assignees.some((a) => a.id === me.id) && i.status !== 'Done').map((i) => ({ ...i, release: r, due: day(i.due_day) })))
     .sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'))
 
   return (

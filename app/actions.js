@@ -148,7 +148,7 @@ export async function deletePerson(formData) {
 }
 
 // ---- Release plans ----
-// Planners (Manager, Leader, admin) change anything. An assignee can only move their own item's status.
+// Planners (Manager, Leader, admin) change anything. An assignee can only move the status of items they're on.
 async function planner() {
   const me = await getMe()
   if (!canPlan(me)) throw new Error('Only managers, leaders and admins can plan releases')
@@ -159,6 +159,7 @@ const text = (f, k, max) => String(f.get(k) ?? '').trim().slice(0, max)
 const day = (f, k) => (isDay(f.get(k)) ? toDate(f.get(k)) : null)
 const pick = (f, k, allowed) => (Object.hasOwn(allowed, f.get(k)) ? f.get(k) : undefined)
 const personId = (f, k) => Number(f.get(k)) || null
+const personIds = (f, k) => [...new Set(f.getAll(k).map(Number).filter(Boolean))]
 
 function releaseData(f) {
   const name = text(f, 'name', 120)
@@ -196,29 +197,31 @@ export async function addItems(releaseId, formData) {
   const me = await planner()
   const titles = String(formData.get('titles') ?? '').split('\n').map((t) => t.replace(/^\s*([-*•]|\d+\.)\s*/, '').trim().slice(0, 200)).filter(Boolean).slice(0, 100)
   if (!titles.length) return
-  const shared = { release_id: Number(releaseId), assignee_id: personId(formData, 'assignee_id'), due_day: day(formData, 'due_day') }
-  await prisma.releaseItem.createMany({ data: titles.map((title) => ({ ...shared, title })) })
-  notifyAssignee(me, shared.assignee_id, titles, Number(releaseId))
+  const ids = personIds(formData, 'assignee_ids')
+  const shared = { release_id: Number(releaseId), due_day: day(formData, 'due_day'), assignees: { connect: ids.map((id) => ({ id })) } }
+  await prisma.$transaction(titles.map((title) => prisma.releaseItem.create({ data: { ...shared, title } })))
+  notifyAssignees(me, ids, titles, Number(releaseId))
   done()
 }
 
 export async function updateItem(id, formData) {
   const me = await getMe()
   if (!me) throw new Error('Sign in first')
-  const item = await prisma.releaseItem.findUniqueOrThrow({ where: { id: Number(id) } })
+  const item = await prisma.releaseItem.findUniqueOrThrow({ where: { id: Number(id) }, include: { assignees: { select: { id: true } } } })
+  const before = item.assignees.map((a) => a.id)
   const status = pick(formData, 'status', ITEM_STATUS)
   if (!canPlan(me)) {
-    if (item.assignee_id !== me.id) throw new Error('You can only update items assigned to you')
+    if (!before.includes(me.id)) throw new Error('You can only update items assigned to you')
     if (status) await prisma.releaseItem.update({ where: { id: item.id }, data: { status } })
     return done()
   }
   const title = text(formData, 'title', 200)
-  const data = {
-    status, title: title || undefined,
-    assignee_id: personId(formData, 'assignee_id'), due_day: day(formData, 'due_day'),
-  }
-  await prisma.releaseItem.update({ where: { id: item.id }, data })
-  if (data.assignee_id !== item.assignee_id) notifyAssignee(me, data.assignee_id, [title || item.title], item.release_id)
+  const ids = personIds(formData, 'assignee_ids')
+  await prisma.releaseItem.update({ where: { id: item.id }, data: {
+    status, title: title || undefined, due_day: day(formData, 'due_day'),
+    assignees: { set: ids.map((id) => ({ id })) },
+  } })
+  notifyAssignees(me, ids.filter((id) => !before.includes(id)), [title || item.title], item.release_id)
   done()
 }
 
@@ -228,14 +231,15 @@ export async function deleteItem(id) {
   done()
 }
 
-// Tell someone they were given work. Not awaited: saving shouldn't wait on mail. Skipped for self-assignment.
-function notifyAssignee(me, assigneeId, titles, releaseId) {
-  if (!assigneeId || assigneeId === me.id || !process.env.RESEND_API_KEY) return
+// Tell people they were given work. Not awaited: saving shouldn't wait on mail. Skipped for self-assignment.
+function notifyAssignees(me, assigneeIds, titles, releaseId) {
+  const ids = assigneeIds.filter((id) => id !== me.id)
+  if (!ids.length || !process.env.RESEND_API_KEY) return
   ;(async () => {
-    const [p, r] = await Promise.all([prisma.person.findUnique({ where: { id: assigneeId } }), prisma.release.findUnique({ where: { id: releaseId } })])
-    if (!p?.email || !r) return
+    const [people, r] = await Promise.all([prisma.person.findMany({ where: { id: { in: ids } } }), prisma.release.findUnique({ where: { id: releaseId } })])
+    if (!r) return
     const list = titles.map((t) => `  - ${t}`).join('\n')
-    await send({ to: p.email, subject: `${me.name} assigned you ${titles.length === 1 ? `"${titles[0]}"` : `${titles.length} items`} in ${r.name}`,
+    for (const p of people) if (p.email) await send({ to: p.email, subject: `${me.name} assigned you ${titles.length === 1 ? `"${titles[0]}"` : `${titles.length} items`} in ${r.name}`,
       text: `Hi ${p.name},\n\n${me.name} assigned you in the release ${r.name}${r.version ? ` ${r.version}` : ''}:\n\n${list}\n\nOpen it: ${APP_URL()}/releases/${r.id}\n` })
   })().catch((err) => console.error('[trackme] assignment email failed:', err.message))
 }
