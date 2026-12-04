@@ -610,7 +610,7 @@ form[data-saving] .saving, form[data-failed] .saving { display: inline; }
   .rel-title { flex-wrap: wrap; }
   .rel-title input[name='name'] { flex-basis: 100%; font-size: 24px; }
   .items-head { display: none; }
-  .item > form { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'status status' 'title title' 'who due'; gap: 4px; }
+  .item > form { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'status status' 'title title' 'who due'; gap: 4px; }
   .c-status { grid-area: status; } .c-title { grid-area: title; } .c-who { grid-area: who; } .c-due { grid-area: due; }
   .item { align-items: start; padding: 10px 12px; }
   .add-row { flex-wrap: wrap; }
