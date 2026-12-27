@@ -4,8 +4,9 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { prisma, toDate } from '../lib/db.js'
 import { canEditPeople, getMe, signId } from '../lib/me.js'
-import { ITEM_STATUS, REACTIONS, RELEASE_STATUS, ROLES, canPlan, fmtDay, isAdmin, isDay } from '../lib/logic.js'
+import { ITEM_STATUS, MAX_ENTRY, REACTIONS, RELEASE_STATUS, ROLES, canPlan, fmtDay, isAdmin, isBlank, isDay } from '../lib/logic.js'
 import { send } from '../lib/cron.js'
+import { hashToken, newToken } from '../lib/token.js'
 
 const done = () => revalidatePath('/', 'layout')
 
@@ -27,10 +28,9 @@ export async function saveEntry(day, body) {
   const me = await getMe()
   if (!me) throw new Error('Sign in first')
   if (!isDay(day) || typeof body !== 'string') throw new Error('Bad entry')
-  body = body.slice(0, 20000)
+  body = body.slice(0, MAX_ENTRY)
   const key = { person_id: me.id, day: toDate(day) }
-  // Only empty list numbers ("1.") counts as not written
-  if (!body.replace(/^\s*\d+\.\s*$/gm, '').trim()) await prisma.entry.deleteMany({ where: key })
+  if (isBlank(body)) await prisma.entry.deleteMany({ where: key })
   else await prisma.entry.upsert({ where: { person_id_day: key }, create: { ...key, body }, update: { body } })
   done()
 }
@@ -144,6 +144,32 @@ export async function deletePerson(formData) {
     prisma.entry.deleteMany({ where: { person_id: id } }),
     prisma.person.delete({ where: { id } }),
   ])
+  done()
+}
+
+// ---- API tokens ----
+// Everyone manages their own. Returns { token } once (only the hash is stored) or { error } for the form.
+export async function createToken(name) {
+  const me = await getMe()
+  if (!me) return { error: 'Sign in first' }
+  name = String(name ?? '').replaceAll('\0', '').trim().slice(0, 60) // Postgres can't store NUL
+  if (!name) return { error: 'Give the token a name' }
+  const token = newToken()
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM people WHERE id = ${me.id} FOR UPDATE` // one at a time, so the limit holds
+    if (await tx.apiToken.count({ where: { person_id: me.id } }) >= 10) return false
+    await tx.apiToken.create({ data: { person_id: me.id, name, hash: hashToken(token) } })
+    return true
+  })
+  if (!created) return { error: 'You have 10 tokens. Revoke one first.' }
+  done()
+  return { token }
+}
+
+export async function revokeToken(id) {
+  const me = await getMe()
+  if (!me) throw new Error('Sign in first')
+  await prisma.apiToken.deleteMany({ where: { id: Number(id), person_id: me.id } }) // only your own
   done()
 }
 

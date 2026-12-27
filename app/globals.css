@@ -209,6 +209,9 @@ time { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; col
 .people { margin-top: 20px; border: 0; padding: 0; min-width: 0; }
 .people .row { padding: 12px 14px; margin-bottom: 12px; }
 .people .row.inactive { opacity: 0.55; }
+.people .count + .row { margin-top: 12px; }
+.people .row small { flex: 1; color: var(--muted); }
+.token code { flex: 1 1 260px; overflow-wrap: anywhere; user-select: all; }
 
 .join { --role: var(--sun); max-width: 620px; margin: 12vh auto 40px; padding: 28px; }
 .join h1 { font-size: 34px; font-weight: 800; padding: 0 0 8px; }
