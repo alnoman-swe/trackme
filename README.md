@@ -39,6 +39,20 @@ Emails go through Resend: put your API key in `RESEND_API_KEY` and a sender on y
 verified domain in `MAIL_FROM`. With no key, emails are off.
 The app must run as one always-on server for the schedule to fire.
 
+## Entries API
+
+Lets a script or automation (n8n, cron, an AI assistant) write your daily entry. Create a token under
+**People → Your API tokens** and copy it: it is shown once, and only its hash is stored. A token can
+only write its owner's entries. Revoke it on the same screen; it also stops working when its owner is off the team.
+
+```sh
+curl -X POST "$APP_URL/api/entries" -H "Authorization: Bearer $TRACKME_TOKEN" \
+  -H "Content-Type: application/json" -d '{"day":"2026-12-27","body":"1. Fixed login"}'
+```
+
+`day` is optional (today in `APP_TZ`). If the day already has an entry you get a 409 and nothing
+changes; add `"overwrite": true` to replace it. Use HTTPS outside localhost.
+
 ## Test
 
 ```sh

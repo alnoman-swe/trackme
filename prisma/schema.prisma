@@ -30,8 +30,24 @@ model Person {
   entry_reactions EntryReaction[]
   releases        Release[]     @relation("owns")
   release_items   ReleaseItem[] @relation("assigned")
+  api_tokens      ApiToken[]
 
   @@map("people")
+}
+
+// Lets a script write its owner's entries (app/api/entries). Only the token's hash is kept.
+model ApiToken {
+  id           Int       @id @default(autoincrement())
+  person_id    Int
+  name         String
+  hash         String    @unique
+  created_at   DateTime  @default(now()) @db.Timestamptz
+  last_used_at DateTime? @db.Timestamptz
+
+  person Person @relation(fields: [person_id], references: [id], onDelete: Cascade)
+
+  @@index([person_id])
+  @@map("api_tokens")
 }
 
 // What one person got done on one day

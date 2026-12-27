@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { emailEveryone, saveEntry } from './actions.js'
+import { createToken, emailEveryone, saveEntry } from './actions.js'
 import { continueList } from '../lib/logic.js'
 import { fromDom, join, split, toHtml } from '../lib/markdown.js'
 
@@ -296,6 +296,38 @@ export function CopyButton({ text, children }) {
     <button type="button" onClick={() => navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500) })}>
       {done ? 'Copied ✓' : children}
     </button>
+  )
+}
+
+// Creates an API token and shows it this one time.
+export function NewToken() {
+  const [result, setResult] = useState(null)
+  const [pending, start] = useTransition()
+  const submit = (e) => {
+    e.preventDefault()
+    const form = e.currentTarget
+    start(async () => {
+      const r = await createToken(new FormData(form).get('name')).catch(() => ({ error: 'Not created. Check your connection.' }))
+      setResult(r)
+      if (r.token) form.reset()
+    })
+  }
+  return (
+    <>
+      <form onSubmit={submit} className="row">
+        <input name="name" placeholder="What is it for?" aria-label="Token name" required maxLength={60} autoComplete="off" />
+        <button className="primary" disabled={pending}>Create token</button>
+        {result?.error && <span className="missing" role="alert">{result.error}</span>}
+      </form>
+      {result?.token && (
+        <div className="row token" role="status">
+          <b>Copy it now. You won't see it again.</b>
+          <code>{result.token}</code>
+          <CopyButton key={result.token} text={result.token}>Copy</CopyButton>
+          <button type="button" onClick={() => setResult(null)}>Done</button>
+        </div>
+      )}
+    </>
   )
 }
 
